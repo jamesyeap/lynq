@@ -6,6 +6,7 @@ import click
 from lynq import config as cfg
 from lynq import daemon
 from lynq import github_ops
+from lynq import launchagent
 from lynq import platforms
 from lynq import watcher as watcher_mod
 
@@ -25,6 +26,7 @@ MSG_TOKEN_VALID = "Authenticated as {username}"
 MSG_TOKEN_INVALID = "Authentication failed: {error}"
 MSG_REPO_READY = "Repository ready: {repo}"
 MSG_INIT_SUCCESS = "lynq initialised successfully."
+MSG_SERVICE_MACOS_ONLY = "Service installation is only supported on macOS"
 
 TOKEN_MASK_VISIBLE = 4
 
@@ -277,3 +279,41 @@ def _show_daemon_state() -> None:
         click.echo(f"Daemon: running (PID {pid})")
     else:
         click.echo("Daemon: stopped")
+
+
+# ---------------------------------------------------------------------------
+# lynq install-service
+# ---------------------------------------------------------------------------
+
+
+@main.command("install-service")
+def cmd_install_service() -> None:
+    """Install lynq as a macOS LaunchAgent (runs at login)."""
+    if sys.platform != "darwin":
+        click.echo(MSG_SERVICE_MACOS_ONLY)
+        sys.exit(0)
+
+    try:
+        launchagent.install_service()
+    except RuntimeError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# lynq uninstall-service
+# ---------------------------------------------------------------------------
+
+
+@main.command("uninstall-service")
+def cmd_uninstall_service() -> None:
+    """Uninstall the lynq macOS LaunchAgent."""
+    if sys.platform != "darwin":
+        click.echo(MSG_SERVICE_MACOS_ONLY)
+        sys.exit(0)
+
+    try:
+        launchagent.uninstall_service()
+    except RuntimeError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(1)

@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -158,3 +159,40 @@ class TestStopCommand:
         # Assert
         assert result.exit_code == 0
         assert "stopped" in result.output
+
+
+# ---------------------------------------------------------------------------
+# lynq install-service / uninstall-service (non-macOS guard)
+# ---------------------------------------------------------------------------
+
+
+class TestServiceCommandsNonMacOS:
+    def test_install_service_prints_macos_only_message_on_non_macos(self):
+        # Arrange
+        runner = CliRunner()
+
+        with patch("lynq.cli.sys") as mock_sys:
+            mock_sys.platform = "linux"
+            mock_sys.exit = sys.exit
+
+            # Act
+            result = runner.invoke(main, ["install-service"])
+
+        # Assert
+        assert result.exit_code == 0
+        assert "only supported on macOS" in result.output
+
+    def test_uninstall_service_prints_macos_only_message_on_non_macos(self):
+        # Arrange
+        runner = CliRunner()
+
+        with patch("lynq.cli.sys") as mock_sys:
+            mock_sys.platform = "linux"
+            mock_sys.exit = sys.exit
+
+            # Act
+            result = runner.invoke(main, ["uninstall-service"])
+
+        # Assert
+        assert result.exit_code == 0
+        assert "only supported on macOS" in result.output
