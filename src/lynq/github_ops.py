@@ -29,7 +29,7 @@ def ensure_repo_exists(token: str, repo_name: str) -> str:
         return repo.clone_url
     except GithubException:
         user = client.get_user()
-        repo = user.create_repo(name, private=True, auto_init=True)
+        repo = user.create_repo(name, private=True, auto_init=False)
         return repo.clone_url
 
 

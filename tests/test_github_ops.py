@@ -86,7 +86,7 @@ class TestEnsureRepoExists:
         # Assert
         assert result == _MOCK_CLONE_URL
         mock_user.create_repo.assert_called_once_with(
-            "bookmarks", private=True, auto_init=True
+            "bookmarks", private=True, auto_init=False
         )
 
     def test_raises_value_error_for_malformed_repo_name(self):
