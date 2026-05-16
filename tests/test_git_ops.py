@@ -8,6 +8,7 @@ from lynq.git_ops import (
     commit_profiles,
     init_or_open_repo,
     push_to_remote,
+    set_remote,
     write_profile_file,
 )
 
@@ -106,6 +107,30 @@ class TestCommitProfiles:
         # Assert — SHA unchanged, no second commit created
         assert sha_second == sha_first
         assert repo.head.commit.hexsha == sha_first
+
+
+class TestSetRemote:
+    def test_creates_remote_when_none_exists(self, tmp_path: Path):
+        # Arrange
+        repo = init_or_open_repo(tmp_path / "repo")
+
+        # Act
+        set_remote(repo, "origin", "https://github.com/user/repo.git")
+
+        # Assert
+        assert "origin" in [r.name for r in repo.remotes]
+        assert repo.remotes["origin"].url == "https://github.com/user/repo.git"
+
+    def test_updates_url_when_remote_already_exists(self, tmp_path: Path):
+        # Arrange
+        repo = init_or_open_repo(tmp_path / "repo")
+        repo.create_remote("origin", "https://github.com/user/old.git")
+
+        # Act
+        set_remote(repo, "origin", "https://github.com/user/new.git")
+
+        # Assert
+        assert repo.remotes["origin"].url == "https://github.com/user/new.git"
 
 
 class TestPushToRemote:

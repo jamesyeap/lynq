@@ -1,10 +1,12 @@
 import sys
 import time
+from pathlib import Path
 
 import click
 
 from lynq import config as cfg
 from lynq import daemon
+from lynq import git_ops
 from lynq import github_ops
 from lynq import launchagent
 from lynq import platforms
@@ -158,6 +160,11 @@ def cmd_init() -> None:
         "debounce_seconds": 3,
     }
     cfg.save_config(config)
+
+    clone_url = github_ops.get_clone_url(token, repo_name)
+    local_path = Path(local_repo_path).expanduser()
+    repo = git_ops.init_or_open_repo(local_path)
+    git_ops.set_remote(repo, "origin", clone_url)
 
     click.echo("Running initial sync...")
     _run_sync(config)

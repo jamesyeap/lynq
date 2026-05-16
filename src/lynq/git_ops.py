@@ -39,6 +39,14 @@ def commit_profiles(repo: Repo, profile_names: list[str], message: str) -> str:
     return commit.hexsha
 
 
+def set_remote(repo: Repo, name: str, url: str) -> None:
+    existing = [r.name for r in repo.remotes]
+    if name in existing:
+        repo.remotes[name].set_url(url)
+    else:
+        repo.create_remote(name, url)
+
+
 def push_to_remote(repo: Repo, remote_name: str = "origin") -> None:
     remote_names = [r.name for r in repo.remotes]
     if remote_name not in remote_names:
