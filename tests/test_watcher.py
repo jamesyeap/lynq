@@ -118,6 +118,25 @@ class TestBookmarkWatcherLifecycle:
 SAMPLE_BOOKMARKS_RAW = {"checksum": "abc", "roots": {}, "version": 1}
 SAMPLE_BOOKMARKS_FORMATTED = {"checksum": "abc", "roots": {}, "version": 1}
 
+BOOKMARKS_WITH_ONE_URL = {
+    "checksum": "new",
+    "version": 1,
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://newsite.com", "name": "New Site"},
+            ],
+        }
+    },
+}
+
+OLD_BOOKMARKS_NO_URLS = {
+    "checksum": "old",
+    "version": 1,
+    "roots": {"bookmark_bar": {"type": "folder", "children": []}},
+}
+
 
 class TestBuildSyncCallback:
     def _make_config(self, tmp_path: Path) -> dict:
@@ -134,6 +153,7 @@ class TestBuildSyncCallback:
         config = self._make_config(tmp_path)
         fake_path = tmp_path / "Default" / "Bookmarks"
         fake_repo = MagicMock()
+        fake_repo.working_dir = str(tmp_path / "repo")
         call_order: list[str] = []
 
         def record(name):
@@ -162,6 +182,7 @@ class TestBuildSyncCallback:
             patch("lynq.watcher.git_ops.write_profile_file", side_effect=record("write_profile_file")),
             patch("lynq.watcher.git_ops.commit_profiles", side_effect=record("commit_profiles")) as mock_commit,
             patch("lynq.watcher.git_ops.push_to_remote", side_effect=record("push_to_remote")),
+            patch("lynq.watcher.Path.exists", return_value=False),
         ):
             callback = build_sync_callback(config)
 
@@ -179,16 +200,51 @@ class TestBuildSyncCallback:
             "push_to_remote",
         ]
 
-        # Assert — commit message format
+        # Assert — commit message format (no "Added:" line when no prior file)
         commit_args = mock_commit.call_args
         message = commit_args[0][2]  # positional arg at index 2
         assert message.startswith("chore: sync bookmarks [Default] —")
+        assert "Added:" not in message
+
+    def test_commit_message_includes_added_line_when_new_bookmarks_present(
+        self, tmp_path: Path
+    ):
+        # Arrange
+        config = self._make_config(tmp_path)
+        fake_path = tmp_path / "Default" / "Bookmarks"
+        fake_repo = MagicMock()
+        fake_repo.working_dir = str(tmp_path / "repo")
+
+        import json as _json
+        old_json = _json.dumps(OLD_BOOKMARKS_NO_URLS)
+
+        with (
+            patch("lynq.watcher.platforms.get_chrome_profiles", return_value=[("Default", fake_path)]),
+            patch("lynq.watcher.chrome.read_bookmarks", return_value=SAMPLE_BOOKMARKS_RAW),
+            patch("lynq.watcher.chrome.format_bookmarks", return_value=BOOKMARKS_WITH_ONE_URL),
+            patch("lynq.watcher.git_ops.init_or_open_repo", return_value=fake_repo),
+            patch("lynq.watcher.git_ops.write_profile_file", return_value=tmp_path / "repo" / "Default.json"),
+            patch("lynq.watcher.git_ops.commit_profiles", return_value="abc123") as mock_commit,
+            patch("lynq.watcher.git_ops.push_to_remote"),
+            patch("lynq.watcher.Path.exists", return_value=True),
+            patch("lynq.watcher.Path.read_text", return_value=old_json),
+        ):
+            callback = build_sync_callback(config)
+
+            # Act
+            callback()
+
+        # Assert — "Added:" line present with the new bookmark name
+        commit_args = mock_commit.call_args
+        message = commit_args[0][2]
+        assert "Added: New Site" in message
 
     def test_exception_in_push_does_not_propagate(self, tmp_path: Path, capsys):
         # Arrange
         config = self._make_config(tmp_path)
         fake_path = tmp_path / "Default" / "Bookmarks"
         fake_repo = MagicMock()
+        fake_repo.working_dir = str(tmp_path / "repo")
 
         with (
             patch("lynq.watcher.platforms.get_chrome_profiles", return_value=[("Default", fake_path)]),
@@ -198,6 +254,7 @@ class TestBuildSyncCallback:
             patch("lynq.watcher.git_ops.write_profile_file", return_value=tmp_path / "repo" / "Default.json"),
             patch("lynq.watcher.git_ops.commit_profiles", return_value="abc123"),
             patch("lynq.watcher.git_ops.push_to_remote", side_effect=ValueError("network error")),
+            patch("lynq.watcher.Path.exists", return_value=False),
         ):
             callback = build_sync_callback(config)
 

@@ -1,3 +1,4 @@
+import json
 import sys
 import threading
 from datetime import datetime, timezone
@@ -86,6 +87,29 @@ class BookmarkWatcher:
         return self._observer is not None and self._observer.is_alive()
 
 
+MAX_ADDED_DISPLAY = 10
+
+
+def _format_added_line(added_names: list[str]) -> str:
+    """Format the 'Added:' line for the commit message."""
+    if len(added_names) <= MAX_ADDED_DISPLAY:
+        return "Added: " + ", ".join(added_names)
+    shown = added_names[:MAX_ADDED_DISPLAY]
+    remainder = len(added_names) - MAX_ADDED_DISPLAY
+    return "Added: " + ", ".join(shown) + f", and {remainder} more"
+
+
+def _read_existing_profile(repo_working_dir: str, profile_name: str) -> dict | None:
+    """Read and parse an existing profile JSON from the repo, or return None."""
+    profile_path = Path(repo_working_dir) / f"{profile_name}.json"
+    if not profile_path.exists():
+        return None
+    try:
+        return json.loads(profile_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
 def build_sync_callback(config: dict) -> Callable[[], None]:
     def _sync() -> None:
         try:
@@ -100,15 +124,20 @@ def build_sync_callback(config: dict) -> Callable[[], None]:
             repo = git_ops.init_or_open_repo(repo_path)
 
             profile_names: list[str] = []
+            added_names: list[str] = []
             for name, path in profiles:
+                old_formatted = _read_existing_profile(repo.working_dir, name)
                 raw = chrome.read_bookmarks(path)
                 formatted = chrome.format_bookmarks(raw)
+                added_names.extend(chrome.diff_added(old_formatted, formatted))
                 git_ops.write_profile_file(repo_path, name, formatted)
                 profile_names.append(name)
 
             timestamp = datetime.now(timezone.utc).isoformat()
             joined = ", ".join(profile_names)
             message = f"chore: sync bookmarks [{joined}] — {timestamp}"
+            if added_names:
+                message += "\n\n" + _format_added_line(sorted(added_names))
             git_ops.commit_profiles(repo, profile_names, message)
             git_ops.push_to_remote(repo)
         except Exception as exc:

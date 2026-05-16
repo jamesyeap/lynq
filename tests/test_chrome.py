@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from lynq.chrome import format_bookmarks, read_bookmarks
+from lynq.chrome import diff_added, extract_urls, format_bookmarks, read_bookmarks
 
 
 class TestReadBookmarks:
@@ -101,3 +101,208 @@ class TestFormatBookmarks:
 
         # Assert — only the keys that were present AND required are included
         assert set(formatted.keys()) == {"checksum"}
+
+
+# ---------------------------------------------------------------------------
+# TestExtractUrls
+# ---------------------------------------------------------------------------
+
+TREE_WITH_URLS = {
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://example.com", "name": "Example"},
+                {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://nested.com", "name": "Nested"},
+                    ],
+                },
+            ],
+        },
+        "other": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://other.com", "name": "Other"},
+            ],
+        },
+    }
+}
+
+
+class TestExtractUrls:
+    def test_returns_all_urls_including_nested(self):
+        # Arrange / Act
+        result = extract_urls(TREE_WITH_URLS)
+
+        # Assert
+        assert result == {"https://example.com", "https://nested.com", "https://other.com"}
+
+    def test_returns_all_urls_from_fixture(self, sample_bookmarks_path: Path):
+        # Arrange
+        import json as _json
+        raw = _json.loads(sample_bookmarks_path.read_text(encoding="utf-8"))
+
+        # Act
+        result = extract_urls(raw)
+
+        # Assert — fixture has 5 url nodes
+        assert "https://example.com" in result
+        assert "https://another.example.com" in result
+        assert "https://github.com" in result
+        assert "https://readinglist.example.com" in result
+        assert "https://synced.example.com" in result
+        assert len(result) == 5
+
+    def test_returns_empty_set_for_empty_roots(self):
+        # Arrange
+        tree = {"roots": {}}
+
+        # Act
+        result = extract_urls(tree)
+
+        # Assert
+        assert result == set()
+
+    def test_ignores_folder_nodes(self):
+        # Arrange
+        tree = {
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "folder", "name": "Empty Folder", "children": []},
+                    ],
+                }
+            }
+        }
+
+        # Act
+        result = extract_urls(tree)
+
+        # Assert
+        assert result == set()
+
+
+# ---------------------------------------------------------------------------
+# TestDiffAdded
+# ---------------------------------------------------------------------------
+
+OLD_FORMATTED = {
+    "checksum": "old",
+    "version": 1,
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://existing.com", "name": "Existing"},
+            ],
+        }
+    },
+}
+
+NEW_FORMATTED_WITH_ADDITION = {
+    "checksum": "new",
+    "version": 1,
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://existing.com", "name": "Existing"},
+                {"type": "url", "url": "https://newsite.com", "name": "New Site"},
+            ],
+        }
+    },
+}
+
+NEW_FORMATTED_RENAMED = {
+    "checksum": "new",
+    "version": 1,
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://existing.com", "name": "Renamed"},
+            ],
+        }
+    },
+}
+
+
+class TestDiffAdded:
+    def test_returns_names_of_added_urls(self):
+        # Arrange / Act
+        result = diff_added(OLD_FORMATTED, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == ["New Site"]
+
+    def test_returns_empty_list_when_old_is_none(self):
+        # Arrange / Act
+        result = diff_added(None, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == []
+
+    def test_returns_empty_list_when_old_is_empty_dict(self):
+        # Arrange / Act
+        result = diff_added({}, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == []
+
+    def test_does_not_return_renamed_url(self):
+        # Arrange — same URL, different name
+        # Act
+        result = diff_added(OLD_FORMATTED, NEW_FORMATTED_RENAMED)
+
+        # Assert — URL existed in old, so not "added"
+        assert result == []
+
+    def test_returns_sorted_list(self):
+        # Arrange
+        new = {
+            "checksum": "new",
+            "version": 1,
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://z.com", "name": "Zebra"},
+                        {"type": "url", "url": "https://a.com", "name": "Apple"},
+                    ],
+                }
+            },
+        }
+
+        # Act
+        result = diff_added({}, new)
+
+        # Assert — empty old → []
+        assert result == []
+
+        result2 = diff_added(OLD_FORMATTED, new)
+        assert result2 == ["Apple", "Zebra"]
+
+    def test_does_not_mutate_old_input(self):
+        # Arrange
+        import copy
+        old_copy = copy.deepcopy(OLD_FORMATTED)
+
+        # Act
+        diff_added(OLD_FORMATTED, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert OLD_FORMATTED == old_copy
+
+    def test_does_not_mutate_new_input(self):
+        # Arrange
+        import copy
+        new_copy = copy.deepcopy(NEW_FORMATTED_WITH_ADDITION)
+
+        # Act
+        diff_added(OLD_FORMATTED, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert NEW_FORMATTED_WITH_ADDITION == new_copy
