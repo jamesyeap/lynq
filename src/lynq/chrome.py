@@ -60,3 +60,27 @@ def diff_added(old_formatted: dict | None, new_formatted: dict) -> list[str]:
         name for url, name in new_map.items() if url not in old_map
     ]
     return sorted(added_names)
+
+
+def diff_removed(old_formatted: dict | None, new_formatted: dict) -> list[str]:
+    """Return sorted list of bookmark names removed in new_formatted vs old_formatted.
+
+    Matched by URL — a URL present in both is not considered removed even if the
+    name changed. Returns [] when old_formatted is None or empty (no prior state).
+    Does not mutate either input.
+    """
+    if not old_formatted:
+        return []
+
+    old_map: dict[str, str] = {}
+    for root_node in old_formatted.get("roots", {}).values():
+        _collect(root_node, old_map)
+
+    new_map: dict[str, str] = {}
+    for root_node in new_formatted.get("roots", {}).values():
+        _collect(root_node, new_map)
+
+    removed_names = [
+        name for url, name in old_map.items() if url not in new_map
+    ]
+    return sorted(removed_names)

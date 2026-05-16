@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from lynq.chrome import diff_added, extract_urls, format_bookmarks, read_bookmarks
+from lynq.chrome import diff_added, diff_removed, extract_urls, format_bookmarks, read_bookmarks
 
 
 class TestReadBookmarks:
@@ -306,3 +306,106 @@ class TestDiffAdded:
 
         # Assert
         assert NEW_FORMATTED_WITH_ADDITION == new_copy
+
+
+# ---------------------------------------------------------------------------
+# TestDiffRemoved
+# ---------------------------------------------------------------------------
+
+NEW_FORMATTED_WITHOUT_EXISTING = {
+    "checksum": "new",
+    "version": 1,
+    "roots": {
+        "bookmark_bar": {
+            "type": "folder",
+            "children": [
+                {"type": "url", "url": "https://newsite.com", "name": "New Site"},
+            ],
+        }
+    },
+}
+
+
+class TestDiffRemoved:
+    def test_returns_names_of_removed_urls(self):
+        # Arrange — old has "Existing", new does not
+        # Act
+        result = diff_removed(OLD_FORMATTED, NEW_FORMATTED_WITHOUT_EXISTING)
+
+        # Assert
+        assert result == ["Existing"]
+
+    def test_returns_empty_list_when_old_is_none(self):
+        # Arrange / Act
+        result = diff_removed(None, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == []
+
+    def test_returns_empty_list_when_old_is_empty_dict(self):
+        # Arrange / Act
+        result = diff_removed({}, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == []
+
+    def test_does_not_return_name_when_url_exists_in_both(self):
+        # Arrange — same URL present in old and new (even with different name)
+        # Act
+        result = diff_removed(OLD_FORMATTED, NEW_FORMATTED_RENAMED)
+
+        # Assert — URL still present, so not removed
+        assert result == []
+
+    def test_returns_empty_list_when_nothing_was_removed(self):
+        # Arrange — new is a superset of old
+        # Act
+        result = diff_removed(OLD_FORMATTED, NEW_FORMATTED_WITH_ADDITION)
+
+        # Assert
+        assert result == []
+
+    def test_returns_sorted_list(self):
+        # Arrange — old has two URLs, new has neither
+        old = {
+            "checksum": "old",
+            "version": 1,
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://z.com", "name": "Zebra"},
+                        {"type": "url", "url": "https://a.com", "name": "Apple"},
+                    ],
+                }
+            },
+        }
+        new = {"checksum": "new", "version": 1, "roots": {"bookmark_bar": {"type": "folder", "children": []}}}
+
+        # Act
+        result = diff_removed(old, new)
+
+        # Assert
+        assert result == ["Apple", "Zebra"]
+
+    def test_does_not_mutate_old_input(self):
+        # Arrange
+        import copy
+        old_copy = copy.deepcopy(OLD_FORMATTED)
+
+        # Act
+        diff_removed(OLD_FORMATTED, NEW_FORMATTED_WITHOUT_EXISTING)
+
+        # Assert
+        assert OLD_FORMATTED == old_copy
+
+    def test_does_not_mutate_new_input(self):
+        # Arrange
+        import copy
+        new_copy = copy.deepcopy(NEW_FORMATTED_WITHOUT_EXISTING)
+
+        # Act
+        diff_removed(OLD_FORMATTED, NEW_FORMATTED_WITHOUT_EXISTING)
+
+        # Assert
+        assert NEW_FORMATTED_WITHOUT_EXISTING == new_copy

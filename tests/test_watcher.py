@@ -239,6 +239,114 @@ class TestBuildSyncCallback:
         message = commit_args[0][2]
         assert "Added: New Site" in message
 
+    def test_commit_message_includes_removed_line_when_bookmarks_deleted(
+        self, tmp_path: Path
+    ):
+        # Arrange — old state has a URL that is absent from the new formatted bookmarks
+        config = self._make_config(tmp_path)
+        fake_path = tmp_path / "Default" / "Bookmarks"
+        fake_repo = MagicMock()
+        fake_repo.working_dir = str(tmp_path / "repo")
+
+        import json as _json
+        old_with_url = {
+            "checksum": "old",
+            "version": 1,
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://oldsite.com", "name": "Old Site"},
+                    ],
+                }
+            },
+        }
+        old_json = _json.dumps(old_with_url)
+        new_empty_roots = {"checksum": "new", "version": 1, "roots": {"bookmark_bar": {"type": "folder", "children": []}}}
+
+        with (
+            patch("lynq.watcher.platforms.get_chrome_profiles", return_value=[("Default", fake_path)]),
+            patch("lynq.watcher.chrome.read_bookmarks", return_value=SAMPLE_BOOKMARKS_RAW),
+            patch("lynq.watcher.chrome.format_bookmarks", return_value=new_empty_roots),
+            patch("lynq.watcher.git_ops.init_or_open_repo", return_value=fake_repo),
+            patch("lynq.watcher.git_ops.write_profile_file", return_value=tmp_path / "repo" / "Default.json"),
+            patch("lynq.watcher.git_ops.commit_profiles", return_value="abc123") as mock_commit,
+            patch("lynq.watcher.git_ops.push_to_remote"),
+            patch("lynq.watcher.Path.exists", return_value=True),
+            patch("lynq.watcher.Path.read_text", return_value=old_json),
+        ):
+            callback = build_sync_callback(config)
+
+            # Act
+            callback()
+
+        # Assert — "Removed:" line present with the deleted bookmark name
+        commit_args = mock_commit.call_args
+        message = commit_args[0][2]
+        assert "Removed: Old Site" in message
+        assert "Added:" not in message
+
+    def test_commit_message_includes_both_added_and_removed_lines(
+        self, tmp_path: Path
+    ):
+        # Arrange — old has one URL absent from new; new has a different URL absent from old
+        config = self._make_config(tmp_path)
+        fake_path = tmp_path / "Default" / "Bookmarks"
+        fake_repo = MagicMock()
+        fake_repo.working_dir = str(tmp_path / "repo")
+
+        import json as _json
+        old_with_gone = {
+            "checksum": "old",
+            "version": 1,
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://gone.com", "name": "Gone Site"},
+                    ],
+                }
+            },
+        }
+        old_json = _json.dumps(old_with_gone)
+        new_with_fresh = {
+            "checksum": "new",
+            "version": 1,
+            "roots": {
+                "bookmark_bar": {
+                    "type": "folder",
+                    "children": [
+                        {"type": "url", "url": "https://fresh.com", "name": "Fresh Site"},
+                    ],
+                }
+            },
+        }
+
+        with (
+            patch("lynq.watcher.platforms.get_chrome_profiles", return_value=[("Default", fake_path)]),
+            patch("lynq.watcher.chrome.read_bookmarks", return_value=SAMPLE_BOOKMARKS_RAW),
+            patch("lynq.watcher.chrome.format_bookmarks", return_value=new_with_fresh),
+            patch("lynq.watcher.git_ops.init_or_open_repo", return_value=fake_repo),
+            patch("lynq.watcher.git_ops.write_profile_file", return_value=tmp_path / "repo" / "Default.json"),
+            patch("lynq.watcher.git_ops.commit_profiles", return_value="abc123") as mock_commit,
+            patch("lynq.watcher.git_ops.push_to_remote"),
+            patch("lynq.watcher.Path.exists", return_value=True),
+            patch("lynq.watcher.Path.read_text", return_value=old_json),
+        ):
+            callback = build_sync_callback(config)
+
+            # Act
+            callback()
+
+        # Assert — both "Added:" and "Removed:" lines present, Added before Removed
+        commit_args = mock_commit.call_args
+        message = commit_args[0][2]
+        assert "Added: Fresh Site" in message
+        assert "Removed: Gone Site" in message
+        added_pos = message.index("Added:")
+        removed_pos = message.index("Removed:")
+        assert added_pos < removed_pos
+
     def test_exception_in_push_does_not_propagate(self, tmp_path: Path, capsys):
         # Arrange
         config = self._make_config(tmp_path)

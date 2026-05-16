@@ -87,16 +87,16 @@ class BookmarkWatcher:
         return self._observer is not None and self._observer.is_alive()
 
 
-MAX_ADDED_DISPLAY = 10
+MAX_NAMES_DISPLAY = 10
 
 
-def _format_added_line(added_names: list[str]) -> str:
-    """Format the 'Added:' line for the commit message."""
-    if len(added_names) <= MAX_ADDED_DISPLAY:
-        return "Added: " + ", ".join(added_names)
-    shown = added_names[:MAX_ADDED_DISPLAY]
-    remainder = len(added_names) - MAX_ADDED_DISPLAY
-    return "Added: " + ", ".join(shown) + f", and {remainder} more"
+def _format_name_list(names: list[str]) -> str:
+    """Return comma-joined names with optional truncation (no label prefix)."""
+    if len(names) <= MAX_NAMES_DISPLAY:
+        return ", ".join(names)
+    shown = names[:MAX_NAMES_DISPLAY]
+    remainder = len(names) - MAX_NAMES_DISPLAY
+    return ", ".join(shown) + f", and {remainder} more"
 
 
 def _read_existing_profile(repo_working_dir: str, profile_name: str) -> dict | None:
@@ -125,19 +125,26 @@ def build_sync_callback(config: dict) -> Callable[[], None]:
 
             profile_names: list[str] = []
             added_names: list[str] = []
+            removed_names: list[str] = []
             for name, path in profiles:
                 old_formatted = _read_existing_profile(repo.working_dir, name)
                 raw = chrome.read_bookmarks(path)
                 formatted = chrome.format_bookmarks(raw)
                 added_names.extend(chrome.diff_added(old_formatted, formatted))
+                removed_names.extend(chrome.diff_removed(old_formatted, formatted))
                 git_ops.write_profile_file(repo_path, name, formatted)
                 profile_names.append(name)
 
             timestamp = datetime.now(timezone.utc).isoformat()
             joined = ", ".join(profile_names)
             message = f"chore: sync bookmarks [{joined}] — {timestamp}"
+            body_lines: list[str] = []
             if added_names:
-                message += "\n\n" + _format_added_line(sorted(added_names))
+                body_lines.append("Added: " + _format_name_list(sorted(added_names)))
+            if removed_names:
+                body_lines.append("Removed: " + _format_name_list(sorted(removed_names)))
+            if body_lines:
+                message += "\n\n" + "\n".join(body_lines)
             git_ops.commit_profiles(repo, profile_names, message)
             git_ops.push_to_remote(repo)
         except Exception as exc:
