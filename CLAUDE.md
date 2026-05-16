@@ -5,16 +5,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Install (editable, with dev deps)
-pip install -e ".[dev]"
+# Install for end users (isolated, version-agnostic)
+make install        # requires pipx: brew install pipx && pipx ensurepath
+
+# Install for development (editable, with test deps)
+make install-dev
+
+# Uninstall
+make uninstall
 
 # Run all tests
-python -m pytest --tb=short -q
+make test
 
 # Run a single test file
-python -m pytest tests/test_chrome.py -v
+python3 -m pytest tests/test_chrome.py -v
 
-# Run the CLI (after install)
+# Run the CLI
 lynq --help
 ```
 
